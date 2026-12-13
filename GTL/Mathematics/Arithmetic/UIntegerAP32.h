@@ -3,7 +3,7 @@
 // Copyright (c) 2025 Geometric Tools LLC
 // Distributed under the Boost Software License, Version 1.0
 // https://www.boost.org/LICENSE_1_0.txt
-// File Version: 0.0.2025.01.12
+// File Version: 0.0.2026.12.13
 
 #pragma once
 
@@ -235,7 +235,7 @@ namespace gtl
             }
             numWritten += sizeof(numBlocks);
 
-            if (output.write((char const*)&mBits[0], numBlocks * sizeof(mBits[0])).bad())
+            if (output.write((char const*)mBits.data(), numBlocks * sizeof(std::uint32_t)).bad())
             {
                 return 0;
             }
@@ -264,7 +264,7 @@ namespace gtl
             numRead += sizeof(numBlocks);
 
             mBits.resize(numBlocks);
-            if (input.read((char*)&mBits[0], numBlocks * sizeof(mBits[0])).bad())
+            if (input.read((char*)mBits.data(), numBlocks * sizeof(std::uint32_t)).bad())
             {
                 return 0;
             }
