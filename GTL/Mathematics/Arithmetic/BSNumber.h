@@ -3,7 +3,7 @@
 // Copyright (c) 2025 Geometric Tools LLC
 // Distributed under the Boost Software License, Version 1.0
 // https://www.boost.org/LICENSE_1_0.txt
-// File Version: 0.0.2026.03.05
+// File Version: 0.0.2026.12.13
 
 #pragma once
 
@@ -101,6 +101,9 @@
 // Support for unit testing algorithm correctness. The invariant for a nonzero
 // BSNumber is that the UInteger part is a positive odd number. Expose this
 // define to allow validation of the invariant.
+
+#define GTL_BINARY_SCIENTIFIC_DOUBLE
+#define GTL_BINARY_SCIENTIFIC_VALIDATE
 
 #include <GTL/Mathematics/Arithmetic/BitHacks.h>
 #include <GTL/Mathematics/Arithmetic/IEEEFunctions.h>
@@ -282,7 +285,7 @@ namespace gtl
         }
 
         // The number must be of the form "x" or "+x" or "-x", where x is a
-        // nonnegative integer with nonzero leading digit.
+        // positive integer. Leading zero-valued digits are allowed.
         BSNumber(std::string const& number)
             :
             GTL_BSN_INITIALIZE(0.0)
@@ -726,180 +729,6 @@ namespace gtl
             }
         }
 
-        // Support for conversion from an arbitrary-precision BSNumber to a
-        // user-specified-precision BSNumber. The rounding modes are defined at
-        // the beginning of this file.
-        void Convert(
-            std::size_t precision,
-            APRoundingMode roundingMode,
-            BSNumber<UInteger>& output) const
-        {
-            auto const& input = *this;
-
-            // The number zero needs no conversion.
-            if (input.GetSign() == 0)
-            {
-                output = BSNumber<UInteger>(0);
-                return;
-            }
-
-            GTL_ARGUMENT_ASSERT(
-                precision > 0,
-                "Precision must be positive.");
-
-            std::size_t const maxNumBlocks = UInteger::GetMaxNumBlocks();
-            std::size_t const numPrecBlocks = (precision + 31) / 32;
-            GTL_ARGUMENT_ASSERT(
-                numPrecBlocks < maxNumBlocks,
-                "The maximum precision has been exceeded.");
-
-            // Let p be the precision and n+1 be the number of bits of the input.
-            // If p >= n+1, the required precision is already satisfied by the
-            // input.
-            if (input.GetUInteger().GetNumBits() <= precision)
-            {
-                output = input;
-                return;
-            }
-
-            // At this point, the requested number of bits is smaller than the
-            // number of bits in the input. Extract the specified number of bits
-            // (precision) from the input.
-            std::size_t const np1mp = static_cast<std::size_t>(
-                input.GetUInteger().GetNumBits() - precision);
-            UInteger& outW = output.GetUInteger();
-            outW.SetNumBits(precision);
-            outW.SetAllBitsToZero();
-            std::size_t const outNumBlocks = outW.GetNumBlocks();
-            std::size_t const precisionM1 = static_cast<std::size_t>(precision - 1);
-            std::uint32_t const outLeading = static_cast<std::uint32_t>(precisionM1 % 32);
-            std::uint32_t outMask = (1u << outLeading);
-            auto& outBits = outW.GetBits();
-            std::size_t outCurrent = static_cast<std::size_t>(outNumBlocks - 1);
-
-            UInteger const& inW = input.GetUInteger();
-            std::size_t const inNumBlocks = inW.GetNumBlocks();
-            std::uint32_t const inLeading = static_cast<std::uint32_t>((inW.GetNumBits() - 1) % 32);
-            std::uint32_t inMask = (1u << inLeading);
-            auto const& inBits = inW.GetBits();
-            std::size_t inCurrent = static_cast<std::size_t>(inNumBlocks - 1);
-
-            std::int32_t lastBit = -1;
-            for (std::int64_t i = static_cast<std::int64_t>(precisionM1); i >= 0; --i)
-            {
-                if (inBits[inCurrent] & inMask)
-                {
-                    outBits[outCurrent] |= outMask;
-                    lastBit = 1;
-                }
-                else
-                {
-                    lastBit = 0;
-                }
-
-                if (inMask == 0x00000001u)
-                {
-                    --inCurrent;
-                    inMask = 0x80000000u;
-                }
-                else
-                {
-                    inMask >>= 1;
-                }
-
-                if (outMask == 0x00000001u)
-                {
-                    --outCurrent;
-                    outMask = 0x80000000u;
-                }
-                else
-                {
-                    outMask >>= 1;
-                }
-            }
-
-            // At this point as a sequence of bits, the remainder is
-            // r = u_{n-p} ... u_0. Round the the extracted bits based on the
-            // specified rounding mode.
-            std::int32_t sign = input.GetSign();
-            std::int32_t outExponent = input.GetExponent();
-            if (roundingMode == APRoundingMode::TO_NEAREST)
-            {
-                // Determine whether u_{n-p} is positive.
-#if defined(GTL_USE_MSWINDOWS)
-            // Microsoft Visual Studio generates:
-            //   warning C28020: The expression '0 <= _Param_(1)&&
-            //   _Param_(1) <= 8-1' is not true at this call.
-            // I do not understand what parameters the code analyzer is
-            // referring to. TODO: Review the algorithm for this block
-            // of code to determine whether there is a problem. Until
-            // then, disable the warning.
-#pragma warning(disable : 28020)
-#endif
-                std::uint32_t test = inBits[inCurrent] & inMask;
-#if defined(GTL_USE_MSWINDOWS)
-#pragma warning(default : 28020)
-#endif
-                if (test != 0)
-                {
-                    if (np1mp > 1 || lastBit == 1)
-                    {
-                        // round up
-                        outExponent += UIntegerALU32<UInteger>::RoundUp(outW);
-                    }
-                }
-                // else round down, equivalent to truncating the r bits
-            }
-            else if (roundingMode == APRoundingMode::UPWARD)
-            {
-                // The remainder r must be positive because n-p >= 0 and u_0 = 1.
-                if (sign > 0)
-                {
-                    // round up
-                    outExponent += UIntegerALU32<UInteger>::RoundUp(outW);
-                }
-                // else round down, equivalent to truncating the r bits
-            }
-            else if (roundingMode == APRoundingMode::DOWNWARD)
-            {
-                // The remainder r must be positive because n-p >= 0 and u_0 = 1.
-                if (sign < 0)
-                {
-                    // Round down. This is the round-up operation applied to
-                    // w, but the final sign is negative which amounts to
-                    // rounding down.
-                    outExponent += UIntegerALU32<UInteger>::RoundUp(outW);
-                }
-                // else round down, equivalent to truncating the r bits
-            }
-            else if (roundingMode != APRoundingMode::TOWARD_ZERO)
-            {
-                // Currently, no additional implementation-dependent modes
-                // are supported for rounding.
-                GTL_RUNTIME_ERROR(
-                    "Implementation-dependent rounding mode not supported.");
-            }
-            // else roundingMode == APRoundingMode::TOWARDZERO. Truncate the r
-            // bits, which requires no additional work.
-
-            // Shift the bits if necessary to obtain the invariant that BSNumber
-            // objects have bit patterns that are odd integers.
-            if (outW.GetNumBits() > 0 && (outW.GetBits()[0] & 1u) == 0)
-            {
-                UInteger temp = outW;
-                outExponent += UIntegerALU32<UInteger>::ShiftRightToOdd(temp, outW);
-            }
-
-            // Do not use SetExponent(outExponent) at this step. The number of
-            // requested bits is 'precision' but outW.GetNumBits() will be
-            // different when round-up occurs, and SetExponent accesses
-            // outW.GetNumBits().
-            output.SetSign(sign);
-            output.SetBiasedExponent(outExponent - static_cast<int32_t>(precisionM1));
-            GTL_BSN_UPDATE_VALUE(output);
-            GTL_BSN_VALIDATE(output);
-        }
-
         // Streaming support. The stream objects should be created using
         // std::ios::binary. The return value is 'true' iff the operation
         // is successful.
@@ -931,6 +760,39 @@ namespace gtl
             }
 
             return mUInteger.Read(input);
+        }
+
+        // Helper for converting a string to a BSNumber. The string must be
+        // valid for a nonnegative integer without a leading '+' sign.
+        static BSNumber ConvertToInteger(std::string const& number)
+        {
+            GTL_ARGUMENT_ASSERT(
+                number.find_first_of("0123456789") == 0,
+                "Incorrect number format.");
+
+            GTL_ARGUMENT_ASSERT(
+                number.find_first_not_of("0123456789") == std::string::npos,
+                "Incorrect number format.");
+
+            std::int32_t digit = static_cast<std::int32_t>(number.back()) - static_cast<std::int32_t>('0');
+            BSNumber x(digit);
+            if (number.size() > 1)
+            {
+                BSNumber ten(10), pow10(10);
+                for (std::size_t i = 0; i < number.size() - 1; ++i)
+                {
+                    std::size_t j = number.size() - 2 - i;
+                    digit = static_cast<std::int32_t>(number[j]) - static_cast<std::int32_t>('0');
+                    if (digit > 0)
+                    {
+                        x += BSNumber(digit) * pow10;
+                    }
+                    pow10 *= ten;
+                }
+            }
+            GTL_BSN_UPDATE_VALUE(x);
+            GTL_BSN_VALIDATE(x);
+            return x;
         }
 
 #if defined(GTL_BINARY_SCIENTIFIC_VALIDATE)
@@ -1056,39 +918,6 @@ namespace gtl
             result.mSign = resultSign;
             GTL_BSN_UPDATE_VALUE(result);
             GTL_BSN_VALIDATE(result);
-        }
-
-        // Helper for converting a string to a BSNumber. The string must be
-        // valid for a nonnegative integer without a leading '+' sign.
-        static BSNumber ConvertToInteger(std::string const& number)
-        {
-            std::int32_t digit = static_cast<std::int32_t>(number.back()) - static_cast<std::int32_t>('0');
-            BSNumber result(digit);
-            if (number.size() > 1)
-            {
-                GTL_ARGUMENT_ASSERT(
-                    number.find_first_of("123456789") == 0,
-                    "Incorrect number format.");
-
-                GTL_ARGUMENT_ASSERT(
-                    number.find_first_not_of("0123456789") == std::string::npos,
-                    "Incorrect number format.");
-
-                BSNumber ten(10), pow10(10);
-                for (std::size_t i = 0; i < number.size() - 1; ++i)
-                {
-                    std::size_t j = number.size() - 2 - i;
-                    digit = static_cast<std::int32_t>(number[j]) - static_cast<std::int32_t>('0');
-                    if (digit > 0)
-                    {
-                        result += BSNumber(digit) * pow10;
-                    }
-                    pow10 *= ten;
-                }
-            }
-            GTL_BSN_UPDATE_VALUE(result);
-            GTL_BSN_VALIDATE(result);
-            return result;
         }
 
         // Support for conversions from floating-point numbers to BSNumber.
@@ -1408,6 +1237,180 @@ namespace gtl
     private:
         friend class UnitTestBSNumber;
     };
+
+    // Support for conversion from an arbitrary-precision BSNumber to a
+    // user-specified-precision BSNumber. The rounding modes are defined at
+    // the beginning of this file.
+    template <typename UInteger>
+    void Convert(
+        BSNumber<UInteger> const& input,
+        std::size_t precision,
+        APRoundingMode roundingMode,
+        BSNumber<UInteger>& output)
+    {
+        // The number zero needs no conversion.
+        if (input.GetSign() == 0)
+        {
+            output = BSNumber<UInteger>(0);
+            return;
+        }
+
+        GTL_ARGUMENT_ASSERT(
+            precision > 0,
+            "Precision must be positive.");
+
+        std::size_t const maxNumBlocks = UInteger::GetMaxNumBlocks();
+        std::size_t const numPrecBlocks = (precision + 31) / 32;
+        GTL_ARGUMENT_ASSERT(
+            numPrecBlocks < maxNumBlocks,
+            "The maximum precision has been exceeded.");
+
+        // Let p be the precision and n+1 be the number of bits of the input.
+        // If p >= n+1, the required precision is already satisfied by the
+        // input.
+        if (input.GetUInteger().GetNumBits() <= precision)
+        {
+            output = input;
+            return;
+        }
+
+        // At this point, the requested number of bits is smaller than the
+        // number of bits in the input. Extract the specified number of bits
+        // (precision) from the input.
+        std::size_t const np1mp = static_cast<std::size_t>(
+            input.GetUInteger().GetNumBits() - precision);
+        UInteger& outW = output.GetUInteger();
+        outW.SetNumBits(precision);
+        outW.SetAllBitsToZero();
+        std::size_t const outNumBlocks = outW.GetNumBlocks();
+        std::size_t const precisionM1 = static_cast<std::size_t>(precision - 1);
+        std::uint32_t const outLeading = static_cast<std::uint32_t>(precisionM1 % 32);
+        std::uint32_t outMask = (1u << outLeading);
+        auto& outBits = outW.GetBits();
+        std::size_t outCurrent = static_cast<std::size_t>(outNumBlocks - 1);
+
+        UInteger const& inW = input.GetUInteger();
+        std::size_t const inNumBlocks = inW.GetNumBlocks();
+        std::uint32_t const inLeading = static_cast<std::uint32_t>((inW.GetNumBits() - 1) % 32);
+        std::uint32_t inMask = (1u << inLeading);
+        auto const& inBits = inW.GetBits();
+        std::size_t inCurrent = static_cast<std::size_t>(inNumBlocks - 1);
+
+        std::int32_t lastBit = -1;
+        for (std::int64_t i = static_cast<std::int64_t>(precisionM1); i >= 0; --i)
+        {
+            if (inBits[inCurrent] & inMask)
+            {
+                outBits[outCurrent] |= outMask;
+                lastBit = 1;
+            }
+            else
+            {
+                lastBit = 0;
+            }
+
+            if (inMask == 0x00000001u)
+            {
+                --inCurrent;
+                inMask = 0x80000000u;
+            }
+            else
+            {
+                inMask >>= 1;
+            }
+
+            if (outMask == 0x00000001u)
+            {
+                --outCurrent;
+                outMask = 0x80000000u;
+            }
+            else
+            {
+                outMask >>= 1;
+            }
+        }
+
+        // At this point as a sequence of bits, the remainder is
+        // r = u_{n-p} ... u_0. Round the the extracted bits based on the
+        // specified rounding mode.
+        std::int32_t sign = input.GetSign();
+        std::int32_t outExponent = input.GetExponent();
+        if (roundingMode == APRoundingMode::TO_NEAREST)
+        {
+            // Determine whether u_{n-p} is positive.
+#if defined(GTL_USE_MSWINDOWS)
+            // Microsoft Visual Studio generates:
+            //   warning C28020: The expression '0 <= _Param_(1)&&
+            //   _Param_(1) <= 8-1' is not true at this call.
+            // I do not understand what parameters the code analyzer is
+            // referring to. TODO: Review the algorithm for this block
+            // of code to determine whether there is a problem. Until
+            // then, disable the warning.
+#pragma warning(disable : 28020)
+#endif
+            std::uint32_t test = inBits[inCurrent] & inMask;
+#if defined(GTL_USE_MSWINDOWS)
+#pragma warning(default : 28020)
+#endif
+            if (test != 0)
+            {
+                if (np1mp > 1 || lastBit == 1)
+                {
+                    // round up
+                    outExponent += UIntegerALU32<UInteger>::RoundUp(outW);
+                }
+            }
+            // else round down, equivalent to truncating the r bits
+        }
+        else if (roundingMode == APRoundingMode::UPWARD)
+        {
+            // The remainder r must be positive because n-p >= 0 and u_0 = 1.
+            if (sign > 0)
+            {
+                // round up
+                outExponent += UIntegerALU32<UInteger>::RoundUp(outW);
+            }
+            // else round down, equivalent to truncating the r bits
+        }
+        else if (roundingMode == APRoundingMode::DOWNWARD)
+        {
+            // The remainder r must be positive because n-p >= 0 and u_0 = 1.
+            if (sign < 0)
+            {
+                // Round down. This is the round-up operation applied to
+                // w, but the final sign is negative which amounts to
+                // rounding down.
+                outExponent += UIntegerALU32<UInteger>::RoundUp(outW);
+            }
+            // else round down, equivalent to truncating the r bits
+        }
+        else if (roundingMode != APRoundingMode::TOWARD_ZERO)
+        {
+            // Currently, no additional implementation-dependent modes
+            // are supported for rounding.
+            GTL_RUNTIME_ERROR(
+                "Implementation-dependent rounding mode not supported.");
+        }
+        // else roundingMode == APRoundingMode::TOWARDZERO. Truncate the r
+        // bits, which requires no additional work.
+
+        // Shift the bits if necessary to obtain the invariant that BSNumber
+        // objects have bit patterns that are odd integers.
+        if (outW.GetNumBits() > 0 && (outW.GetBits()[0] & 1u) == 0)
+        {
+            UInteger temp = outW;
+            outExponent += UIntegerALU32<UInteger>::ShiftRightToOdd(temp, outW);
+        }
+
+        // Do not use SetExponent(outExponent) at this step. The number of
+        // requested bits is 'precision' but outW.GetNumBits() will be
+        // different when round-up occurs, and SetExponent accesses
+        // outW.GetNumBits().
+        output.SetSign(sign);
+        output.SetBiasedExponent(outExponent - static_cast<int32_t>(precisionM1));
+        GTL_BSN_UPDATE_VALUE(output);
+        GTL_BSN_VALIDATE(output);
+    }
 }
 
 namespace std

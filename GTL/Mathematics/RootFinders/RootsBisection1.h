@@ -3,7 +3,7 @@
 // Copyright (c) 2025 Geometric Tools LLC
 // Distributed under the Boost Software License, Version 1.0
 // https://www.boost.org/LICENSE_1_0.txt
-// File Version: 0.0.2025.01.28
+// File Version: 0.0.2026.12.13
 
 #pragma once
 
@@ -231,8 +231,8 @@ namespace gtl
         {
             if (mPrecision < std::numeric_limits<std::size_t>::max())
             {
-                inT0.Convert(mPrecision, APRoundingMode::TO_NEAREST, t0);
-                inT1.Convert(mPrecision, APRoundingMode::TO_NEAREST, t1);
+                Convert(inT0, mPrecision, APRoundingMode::TO_NEAREST, t0);
+                Convert(inT1, mPrecision, APRoundingMode::TO_NEAREST, t1);
             }
             else
             {
@@ -248,7 +248,7 @@ namespace gtl
             if (mPrecision < std::numeric_limits<std::size_t>::max())
             {
                 T roundedAverage = C_<T>(0);
-                average.Convert(mPrecision, APRoundingMode::TO_NEAREST, roundedAverage);
+                Convert(average, mPrecision, APRoundingMode::TO_NEAREST, roundedAverage);
                 return roundedAverage;
             }
             else

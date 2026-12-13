@@ -3,7 +3,7 @@
 // Copyright (c) 2025 Geometric Tools LLC
 // Distributed under the Boost Software License, Version 1.0
 // https://www.boost.org/LICENSE_1_0.txt
-// File Version: 0.0.2025.01.12
+// File Version: 0.0.2026.12.13
 
 #pragma once
 
@@ -233,7 +233,7 @@ namespace gtl
             {
                 if (decimal > 0)
                 {
-                    if (decimal < fpNumber.size())
+                    if (decimal + 1 < fpNumber.size())
                     {
                         // The number is "x.y".
                         std::string intString = fpNumber.substr(0, decimal);
@@ -254,6 +254,10 @@ namespace gtl
                 else
                 {
                     // The number is ".y".
+                    GTL_RUNTIME_ASSERT(
+                        fpNumber != ".",
+                        "The number has no digits.");
+
                     std::string frcString = fpNumber.substr(1);
                     BSRational frcPart = ConvertToFraction(frcString);
                     mNumerator = frcPart.mNumerator;
@@ -266,7 +270,7 @@ namespace gtl
                 mNumerator = BSNumber<UInteger>::ConvertToInteger(fpNumber);
                 mDenominator = 1;
             }
-            mNumerator.mSign = sign;
+            mNumerator.SetSign(sign);
 
             GTL_BSN_UPDATE_VALUE(*this);
             GTL_BSR_VALIDATE(*this);
@@ -330,19 +334,48 @@ namespace gtl
             return static_cast<std::size_t>(ConvertTo<IEEEBinary64>());
         }
 
-        // Member access.
-        //
-        // The comments for BSNumber<UInteger>::SetSign apply as well to
-        // BSRational<UInteger>::SetSign.
+        // Representations of infinity, stored as +1/0 and -1/0. They can be
+        // compared, negated and converted to 'float' or 'double'. The binary
+        // arithmetic operators do not support them and throw an exception.
+        static BSRational PositiveInfinity()
+        {
+            BSRational positiveInfinity(1);
+            positiveInfinity.mDenominator = BSNumber<UInteger>(0);
+            GTL_BSR_UPDATE_VALUE(positiveInfinity);
+            GTL_BSR_VALIDATE(positiveInfinity);
+            return positiveInfinity;
+        }
 
+        static BSRational NegativeInfinity()
+        {
+            BSRational negativeInfinity(-1);
+            negativeInfinity.mDenominator = BSNumber<UInteger>(0);
+            GTL_BSR_UPDATE_VALUE(negativeInfinity);
+            GTL_BSR_VALIDATE(negativeInfinity);
+            return negativeInfinity;
+        }
+
+        // Member access.
         inline void SetSign(std::int32_t sign)
         {
-            mNumerator.mSign = sign;
+            mNumerator.SetSign(sign);
+
+            // The denominator of an infinity is zero and must remain so.
+            if (mDenominator.GetSign() != 0)
+            {
+                mDenominator.SetSign(1);
+            }
+
+            GTL_BSR_UPDATE_VALUE(*this);
         }
 
         inline std::int32_t GetSign() const
         {
-            return mNumerator.GetSign();
+            // The denominator is zero only for infinities, in which case the
+            // numerator stores the sign.
+            return mDenominator.GetSign() != 0 ?
+                mNumerator.GetSign() * mDenominator.GetSign() :
+                mNumerator.GetSign();
         }
 
         inline void Negate()
@@ -357,7 +390,6 @@ namespace gtl
         }
 
 
-        // TODO: Allow this?
         inline BSNumber<UInteger>& GetNumerator()
         {
             return mNumerator;
@@ -368,7 +400,6 @@ namespace gtl
             return mDenominator;
         }
 
-        // TODO: Allow this?
         inline BSNumber<UInteger>& GetDenominator()
         {
             return mDenominator;
@@ -444,12 +475,20 @@ namespace gtl
 
         BSRational operator-() const
         {
-            return BSRational(-mNumerator, mDenominator);
+            // Negate a copy. The two-argument constructor cannot be used here
+            // because it rejects the zero denominator of an infinity.
+            BSRational result = *this;
+            result.Negate();
+            return result;
         }
 
         // Arithmetic.
         BSRational operator+(BSRational const& r) const
         {
+            GTL_ARGUMENT_ASSERT(
+                mDenominator.mSign != 0 && r.mDenominator.mSign != 0,
+                "Arithmetic on infinity is not supported.");
+
             BSNumber<UInteger> product0 = mNumerator * r.mDenominator;
             BSNumber<UInteger> product1 = mDenominator * r.mNumerator;
             BSNumber<UInteger> numerator = product0 + product1;
@@ -468,6 +507,10 @@ namespace gtl
 
         BSRational operator-(BSRational const& r) const
         {
+            GTL_ARGUMENT_ASSERT(
+                mDenominator.mSign != 0 && r.mDenominator.mSign != 0,
+                "Arithmetic on infinity is not supported.");
+
             BSNumber<UInteger> product0 = mNumerator * r.mDenominator;
             BSNumber<UInteger> product1 = mDenominator * r.mNumerator;
             BSNumber<UInteger> numerator = product0 - product1;
@@ -486,6 +529,10 @@ namespace gtl
 
         BSRational operator*(BSRational const& r) const
         {
+            GTL_ARGUMENT_ASSERT(
+                mDenominator.mSign != 0 && r.mDenominator.mSign != 0,
+                "Arithmetic on infinity is not supported.");
+
             BSNumber<UInteger> numerator = mNumerator * r.mNumerator;
 
             // Complex expressions can lead to 0/denom, where denom is not 1.
@@ -502,6 +549,10 @@ namespace gtl
 
         BSRational operator/(BSRational const& r) const
         {
+            GTL_ARGUMENT_ASSERT(
+                mDenominator.mSign != 0 && r.mDenominator.mSign != 0,
+                "Arithmetic on infinity is not supported.");
+
             GTL_ARGUMENT_ASSERT(
                 r.mNumerator.mSign != 0,
                 "Divisor is zero.");
@@ -547,217 +598,6 @@ namespace gtl
         {
             *this = operator/(r);
             return *this;
-        }
-
-        // Support for conversion from an arbitrary-precision BSRational to a
-        // user-specified-precision BSNumber. The rounding mode is one of the
-        // enumerations of APRoundingMode defined in BSNumber.h:
-        //   APRoundingMode::TO_NEAREST:  round to nearest ties to even
-        //   APRoundingMode::DOWNWARD:    round towards negative infinity
-        //   APRoundingMode::TOWARD_ZERO: round towards zero
-        //   APRoundingMode::UPWARD:      round towards positive infinity
-        void Convert(
-            std::size_t precision,
-            APRoundingMode roundingMode,
-            BSNumber<UInteger>& output) const
-        {
-            auto const& input = *this;
-
-            // The number zero needs no conversion.
-            if (input.GetSign() == 0)
-            {
-                output = BSNumber<UInteger>(0);
-                return;
-            }
-
-            // Only the numerator needs to be converted when the denominator is 1.
-            if (input.GetDenominator() == BSNumber<UInteger>(1))
-            {
-                input.GetNumerator().Convert(precision, roundingMode, output);
-                return;
-            }
-
-            // Throw an exception when the precision is invalid. 
-            GTL_ARGUMENT_ASSERT(
-                precision > 0,
-                "Precision must be positive.");
-
-            std::size_t const maxNumBlocks = UInteger::GetMaxNumBlocks();
-            std::size_t const numPrecBlocks = (precision + 31) / 32;
-            GTL_ARGUMENT_ASSERT(
-                numPrecBlocks < maxNumBlocks,
-                "The maximum precision has been exceeded.");
-
-            // The ratio is abstractly of the form n/d = (1.u*2^p)/(1.v*2^q).
-            // Convert it to the form
-            //   (1.u/1.v)*2^{p-q}, if 1.u >= 1.v
-            //   2*(1.u/1.v)*2^{p-q-1} if 1.u < 1.v
-            // where the numbers are in the interval [1,2).
-            BSNumber<UInteger> n = input.GetNumerator();
-            BSNumber<UInteger> d = input.GetDenominator();
-            std::int32_t sign = n.GetSign() * d.GetSign();
-            n.SetSign(1);
-            d.SetSign(1);
-            std::int32_t outExponent = n.GetExponent() - d.GetExponent();  // p-q
-            n.SetExponent(0);
-            d.SetExponent(0);
-            if (n < d)
-            {
-                n.SetExponent(n.GetExponent() + 1);
-                --outExponent;
-            }
-
-            // Let p be the precision. At this time, n/d = 1.c in [1,2). Define
-            // the sequence of bits w = 1c = w_{p-1} w_{p-2} ... w_0 r, where
-            // w_{p-1} = 1. The bits r after w_0 are used for rounding based on
-            // the user-specified rounding mode.
-
-            // Extract p bits for w, the leading bit guaranteed to be 1 and
-            // occurring at index (1 << (precision-1)).
-            BSNumber<UInteger> one(1), two(2);
-            UInteger& outW = output.GetUInteger();
-            outW.SetNumBits(precision);
-            outW.SetAllBitsToZero();
-            std::size_t const outNumBlocks = outW.GetNumBlocks();
-            std::size_t const precisionM1 = static_cast<std::size_t>(precision - 1);
-            std::uint32_t const outLeading = static_cast<std::uint32_t>(precisionM1 % 32);
-            std::uint32_t outMask = (1u << outLeading);
-            auto& outBits = outW.GetBits();
-            std::size_t outCurrent = static_cast<std::size_t>(outNumBlocks - 1);
-
-            BSNumber<UInteger> diff{};
-            std::int32_t lastBit = -1;
-            for (std::size_t i = precisionM1; i != std::numeric_limits<std::size_t>::max(); --i)
-            {
-                diff = n - d;
-                if (diff.GetSign() < 0)
-                {
-                    // n = 2 * n
-                    n = std::move(std::ldexp(n, 1));
-                    lastBit = 0;
-                }
-                else if (diff.GetSign() > 0)
-                {
-                    // n = 2 * (n - d)
-                    n = std::move(std::ldexp(diff, 1));
-                    outBits[outCurrent] |= outMask;
-                    lastBit = 1;
-                }
-                else  // diff = 0
-                {
-                    // The ratio n/d is 1, so the current bit is 1. The
-                    // remaining bits are all zero and no rounding will occur.
-                    outBits[outCurrent] |= outMask;
-                    lastBit = 0;
-                    n = BSNumber<UInteger>(0);
-                    break;
-                }
-
-                if (outMask == 0x00000001u)
-                {
-                    --outCurrent;
-                    outMask = 0x80000000u;
-                }
-                else
-                {
-                    outMask >>= 1;
-                }
-            }
-
-            if (n.GetSign() != 0)
-            {
-                // At this point as a sequence of bits, the remainder is r = n/d =
-                // r0 r1 ... . Round the extracted bits based on the specified
-                // rounding mode.
-                if (roundingMode == APRoundingMode::TO_NEAREST)
-                {
-                    n = n - d;
-                    if (n.GetSign() > 0 || (n.GetSign() == 0 && lastBit == 1))
-                    {
-                        // round up
-                        outExponent += UIntegerALU32<UInteger>::RoundUp(outW);
-                    }
-                    // else round down, equivalent to truncating the r bits
-                }
-                else if (roundingMode == APRoundingMode::UPWARD)
-                {
-                    if (n.GetSign() > 0 && sign > 0)
-                    {
-                        // round up
-                        outExponent += UIntegerALU32<UInteger>::RoundUp(outW);
-                    }
-                    // else round down, equivalent to truncating the r bits
-                }
-                else if (roundingMode == APRoundingMode::DOWNWARD)
-                {
-                    if (n.GetSign() > 0 && sign < 0)
-                    {
-                        // Round down. This is the round-up operation applied to
-                        // w, but the final sign is negative which amounts to
-                        // rounding down.
-                        outExponent += UIntegerALU32<UInteger>::RoundUp(outW);
-                    }
-                    // else round down, equivalent to truncating the r bits
-                }
-                else if (roundingMode != APRoundingMode::TOWARD_ZERO)
-                {
-                    // Currently, no additional implementation-dependent modes
-                    // are supported for rounding.
-                    GTL_ARGUMENT_ERROR(
-                        "Implementation-dependent rounding mode not supported.");
-                }
-                // else roundingMode == APRoundingMode::TOWARD_ZERO. Truncate
-                // the r bits, which requires no additional work.
-            }
-
-            // Shift the bits if necessary to obtain the invariant that BSNumber
-            // objects have bit patterns that are odd integers.
-            if (outW.GetNumBits() > 0 && (outW.GetBits()[0] & 1u) == 0)
-            {
-                UInteger temp = outW;
-                outExponent += UIntegerALU32<UInteger>::ShiftRightToOdd(temp, outW);
-            }
-
-            // Do not use SetExponent(outExponent) at this step. The number of
-            // requested bits is 'precision' but outW.GetNumBits() will be
-            // different when round-up occurs, and SetExponent accesses
-            // outW.GetNumBits().
-            output.SetSign(sign);
-            output.SetBiasedExponent(outExponent - static_cast<int32_t>(precisionM1));
-            GTL_BSN_UPDATE_VALUE(output);
-            GTL_BSR_VALIDATE(output);
-        }
-
-        // This conversion is used to avoid having to expose BSNumber in the
-        // APConversion class as well as other places where BSRational<UInteger>
-        // is passed via a template parameter named Rational.
-        void Convert(
-            std::size_t precision,
-            APRoundingMode roundingMode,
-            BSRational<UInteger>& output) const
-        {
-            BSNumber<UInteger> temp{};
-            Convert(precision, roundingMode, temp);
-            output = BSRational<UInteger>(temp);
-        }
-
-        // Convert to 'float' or 'double' using the specified rounding mode. NOTE:
-        // The rounding is not the same as that of the implicit typecasts using
-        // operator(). This conversion function rounds to a precision of 24 bits
-        // for 'float' and 53 bits for 'double'. There is no concept of the
-        // output of the internal Convert function being normal or subnormal.
-        template <typename FPType>
-        void Convert(
-            APRoundingMode roundingMode,
-            FPType& output) const
-        {
-            static_assert(
-                std::is_floating_point<FPType>::value,
-                "Invalid floating-point type.");
-
-            BSNumber<UInteger> number{};
-            Convert(std::numeric_limits<FPType>::digits, roundingMode, number);
-            output = static_cast<FPType>(number);
         }
 
         // Streaming support. The stream objects should be created using
@@ -992,6 +832,228 @@ namespace gtl
     private:
         friend class UnitTestBSRational;
     };
+
+    // Support for conversion from an arbitrary-precision BSRational to a
+    // user-specified-precision BSNumber. The rounding mode is one of the
+    // enumerations of APRoundingMode defined in BSNumber.h:
+    //   APRoundingMode::TO_NEAREST:  round to nearest ties to even
+    //   APRoundingMode::DOWNWARD:    round towards negative infinity
+    //   APRoundingMode::TOWARD_ZERO: round towards zero
+    //   APRoundingMode::UPWARD:      round towards positive infinity
+    template <typename UInteger>
+    void Convert(BSRational<UInteger> const& input,
+        std::size_t precision,
+        APRoundingMode roundingMode,
+        BSNumber<UInteger>& output)
+    {
+        GTL_ARGUMENT_ASSERT(
+            precision > 0,
+            "Precision must be positive.");
+
+        std::size_t const maxNumBlocks = UInteger::GetMaxNumBlocks();
+        std::size_t const numPrecBlocks = static_cast<size_t>((precision + 31) / 32);
+        GTL_ARGUMENT_ASSERT(
+            numPrecBlocks < maxNumBlocks,
+            "The maximum precision has been exceeded.");
+
+        GTL_ARGUMENT_ASSERT(
+            input.GetDenominator().GetSign() != 1,
+            "BSNumber does not have a representation for infinities.");
+
+        if (input.GetSign() == 0)
+        {
+            output = BSNumber<UInteger>(0);
+            return;
+        }
+
+        BSNumber<UInteger> n = input.GetNumerator();
+        BSNumber<UInteger> d = input.GetDenominator();
+
+        // The ratio is abstractly of the form n/d = (1.u*2^p)/(1.v*2^q).
+        // Convert to the form
+        //   (1.u/1.v)*2^{p-q}, if 1.u >= 1.v
+        //   2*(1.u/1.v)*2^{p-q-1} if 1.u < 1.v
+        // which are in the interval [1,2).
+        std::int32_t sign = n.GetSign() * d.GetSign();
+        n.SetSign(1);
+        d.SetSign(1);
+        std::int32_t pmq = n.GetExponent() - d.GetExponent();
+        n.SetExponent(0);
+        d.SetExponent(0);
+        if (n < d)
+        {
+            n.SetExponent(n.GetExponent() + 1);
+            --pmq;
+        }
+
+        // Let p = precision. At this time, n/d = 1.c in [1,2). Define the
+        // sequence of bits w = 1c = w_{p-1} w_{p-2} ... w_0 r, where
+        // w_{p-1} = 1. The bits r after w_0 are used for rounding based on
+        // the user-specified rounding mode.
+
+        // Compute p bits for w, the leading bit guaranteed to be 1 and
+        // occurring at index (1 << (precision-1)).
+        BSNumber<UInteger> one(1), two(2);
+        UInteger& w = output.GetUInteger();
+        w.SetNumBits(precision);
+        w.SetAllBitsToZero();
+        std::size_t const size = w.GetNumBlocks();
+        std::int32_t const precisionM1 = static_cast<std::int32_t>(precision - 1);
+        std::int32_t const leading = precisionM1 % 32;
+        std::uint32_t mask = (1 << leading);
+        auto& bits = w.GetBits();
+        std::size_t current = size - 1;
+        std::int32_t lastBit = -1;
+        for (std::int32_t i = precisionM1; i >= 0; --i)
+        {
+            if (n < d)
+            {
+                n = two * n;
+                lastBit = 0;
+            }
+            else
+            {
+                n = two * (n - d);
+                bits[current] |= mask;
+                lastBit = 1;
+                if (n.GetSign() == 0)
+                {
+                    // The input rational has a finite number of bits in its
+                    // representation, so it is exactly a BSNumber.
+                    if (i > 0)
+                    {
+                        // The number n is zero for the remainder of the loop,
+                        // so the last bit of the p-bit precision pattern is
+                        // a zero. There is no need to continue looping.
+                        lastBit = 0;
+                    }
+                    break;
+                }
+            }
+
+            if (mask == 0x00000001u)
+            {
+                --current;
+                mask = 0x80000000u;
+            }
+            else
+            {
+                mask >>= 1;
+            }
+        }
+
+        // At this point as a sequence of bits, r = n/d = r0 r1 ...
+        if (roundingMode == APRoundingMode::TO_NEAREST)
+        {
+            n = n - d;
+            if (n.GetSign() > 0 || (n.GetSign() == 0 && lastBit == 1))
+            {
+                // round up
+                pmq += UIntegerALU32<UInteger>::RoundUp(w);
+            }
+            // else round down, equivalent to truncating the r bits
+        }
+        else if (roundingMode == APRoundingMode::UPWARD)
+        {
+            if (n.GetSign() > 0 && sign > 0)
+            {
+                // round up
+                pmq += UIntegerALU32<UInteger>::RoundUp(w);
+            }
+            // else round down, equivalent to truncating the r bits
+        }
+        else if (roundingMode == APRoundingMode::DOWNWARD)
+        {
+            if (n.GetSign() > 0 && sign < 0)
+            {
+                // Round down. This is the round-up operation applied to
+                // w, but the final sign is negative which amounts to
+                // rounding down.
+                pmq += UIntegerALU32<UInteger>::RoundUp(w);
+            }
+            // else round down, equivalent to truncating the r bits
+        }
+        else if (roundingMode != APRoundingMode::TOWARD_ZERO)
+        {
+            // Currently, no additional implementation-dependent modes
+            // are supported for rounding.
+            GTL_RUNTIME_ERROR(
+                "Implementation-dependent rounding mode not supported.");
+        }
+        // else roundingMode == FE_TOWARDZERO. Truncate the r bits, which
+        // requires no additional work.
+
+        // Shift the bits if necessary to obtain the invariant that BSNumber
+        // objects have bit patterns that are odd integers.
+        if ((w.GetBits()[0] & 1) == 0)
+        {
+            UInteger temp = w;
+            std::int32_t shift = UIntegerALU32<UInteger>::ShiftRightToOdd(w, temp);
+            pmq += shift;
+        }
+
+        // Do not use SetExponent(pmq) at this step. The number of
+        // requested bits is 'precision' but w.GetNumBits() will be
+        // different when round-up occurs, and SetExponent accesses
+        // w.GetNumBits().
+        output.SetSign(sign);
+        output.SetBiasedExponent(pmq - precisionM1);
+        GTL_BSR_UPDATE_VALUE(output);
+        GTL_BSR_VALIDATE(output);
+    }
+
+    // This conversion is used to avoid having to expose BSNumber in the
+    // APConversion class as well as other places where BSRational<UInteger>
+    // is passed via a template parameter named Rational.
+    template <typename UInteger>
+    void Convert(
+        BSRational<UInteger> const& input,
+        std::size_t precision,
+        APRoundingMode roundingMode,
+        BSRational<UInteger>& output)
+    {
+        if (input.GetDenominator().GetSign() == 0)
+        {
+            // The input is a rational infinity. The output is the same
+            // rational infinity.
+            output = input;
+            return;
+        }
+
+        BSNumber<UInteger> numerator{};
+        Convert(input, precision, roundingMode, numerator);
+        output = BSRational<UInteger>(numerator);
+    }
+
+    // Convert to 'float' or 'double' using the specified rounding mode. NOTE:
+    // The rounding is not the same as that of the implicit typecasts using
+    // operator(). This conversion function rounds to a precision of 24 bits
+    // for 'float' and 53 bits for 'double'. There is no concept of the
+    // output of the internal Convert function being normal or subnormal.
+    template <typename UInteger, typename FPType>
+    void Convert(
+        BSRational<UInteger> const& input,
+        APRoundingMode roundingMode,
+        FPType& output)
+    {
+        static_assert(
+            std::is_floating_point<FPType>::value,
+            "Invalid floating-point type.");
+
+        if (input.GetDenominator().GetSign() == 0)
+        {
+            // The input is a rational infinity. The output is the same-sign
+            // floating-point infinity.
+            output = (input.GetSign() > 0 ?
+                std::numeric_limits<FPType>::infinity() :
+                -std::numeric_limits<FPType>::infinity());
+            return;
+        }
+
+        BSNumber<UInteger> number{};
+        Convert(input, std::numeric_limits<FPType>::digits, roundingMode, number);
+        output = static_cast<FPType>(number);
+    }
 }
 
 namespace std
@@ -1137,6 +1199,19 @@ namespace std
     template <typename UInteger>
     inline gtl::BSRational<UInteger> frexp(gtl::BSRational<UInteger> const& x, std::int32_t* exponent)
     {
+        if (x.GetSign() == 0)
+        {
+            *exponent = 0;
+            return gtl::BSRational<UInteger>(0);
+        }
+
+        if (x.GetDenominator().GetSign() == 0)
+        {
+            // An infinity has no fraction-exponent decomposition.
+            *exponent = 0;
+            return x;
+        }
+
         gtl::BSRational<UInteger> result = x;
         auto& numer = result.GetNumerator();
         auto& denom = result.GetDenominator();
@@ -1153,6 +1228,7 @@ namespace std
         numer.SetSign(saveSign);
         *exponent = e;
         GTL_BSR_UPDATE_VALUE(result);
+        GTL_BSR_VALIDATE(result);
         return result;
     }
 

@@ -106,7 +106,7 @@ namespace gtl
                 // to twice the precision to avoid quadratic growth in the
                 // number of bits and to ensure that aMin can increase.
                 aMax = std::ldexp(aMin + aMax, -1);
-                aMax.Convert(2 * mPrecision, APRoundingMode::UPWARD, aMax);
+                Convert(aMax, 2 * mPrecision, APRoundingMode::UPWARD, aMax);
                 aMin = aSqr / aMax;
             }
             return iterate;
@@ -168,7 +168,7 @@ namespace gtl
                 // Round up to twice the precision to avoid quadratic growth
                 // in the number of bits and to ensure that tMin can increase.
                 tMax = std::ldexp(C_<Rational>(3) * tMax + tMin, -2);
-                tMax.Convert(2 * mPrecision, APRoundingMode::UPWARD, tMax);
+                Convert(tMax, 2 * mPrecision, APRoundingMode::UPWARD, tMax);
                 tMaxSqr = tMax * tMax;
                 tMin = (a2pb2 * tMaxSqr - a2mb2Sqr) / (tMax * (tMaxSqr - a2pb2));
             }
@@ -268,7 +268,7 @@ namespace gtl
                                 // Round up to twice the precision to avoid
                                 // quadratic growth in the number of bits.
                                 tMax = tMid;
-                                tMax.Convert(2 * mPrecision, APRoundingMode::UPWARD, tMax);
+                                Convert(tMax, 2 * mPrecision, APRoundingMode::UPWARD, tMax);
                             }
                         }
                         else
@@ -276,7 +276,7 @@ namespace gtl
                             // Round down to twice the precision to avoid
                             // quadratic growth in the number of bits.
                             tMin = tMid;
-                            tMin.Convert(2 * mPrecision, APRoundingMode::DOWNWARD, tMin);
+                            Convert(tMin, 2 * mPrecision, APRoundingMode::DOWNWARD, tMin);
                         }
                     }
                 }
@@ -298,7 +298,7 @@ namespace gtl
                     // growth in the number of bits and to ensure that tMax
                     // can decrease.
                     tMin = std::ldexp(C_<Rational>(3) * tMin + tMax, -2);
-                    tMin.Convert(2 * mPrecision, APRoundingMode::DOWNWARD, tMin);
+                    Convert(tMin, 2 * mPrecision, APRoundingMode::DOWNWARD, tMin);
                     tMinSqr = tMin * tMin;
                     tMax = (a2pb2 * tMinSqr - a2mb2Sqr) / (tMin * (tMinSqr - a2pb2));
                 }
@@ -356,7 +356,7 @@ namespace gtl
                                 // Round down to twice the precision to avoid
                                 // quadratic growth in the number of bits.
                                 tMin = tMid;
-                                tMin.Convert(2 * mPrecision, APRoundingMode::DOWNWARD, tMin);
+                                Convert(tMin, 2 * mPrecision, APRoundingMode::DOWNWARD, tMin);
                             }
                         }
                         else
@@ -364,7 +364,7 @@ namespace gtl
                             // Round up to twice the precision to avoid
                             // quadratic growth in the number of bits.
                             tMax = tMid;
-                            tMax.Convert(2 * mPrecision, APRoundingMode::UPWARD, tMax);
+                            Convert(tMax, 2 * mPrecision, APRoundingMode::UPWARD, tMax);
                         }
                     }
                 }
@@ -386,7 +386,7 @@ namespace gtl
                     // growth in the number of bits and to ensure that tMin
                     // can increase.
                     tMax = std::ldexp(C_<Rational>(3) * tMax + tMin, -2);
-                    tMax.Convert(2 * mPrecision, APRoundingMode::UPWARD, tMax);
+                    Convert(tMax, 2 * mPrecision, APRoundingMode::UPWARD, tMax);
                     tMaxSqr = tMax * tMax;
                     tMin = (a2pb2 * tMaxSqr - a2mb2Sqr) / (tMax * (tMaxSqr - a2pb2));
                 }
@@ -474,7 +474,7 @@ namespace gtl
         {
             // Compute a lower bound on the square root of r^2.
             double lowerRSqr = 0.0;
-            rSqr.Convert(APRoundingMode::DOWNWARD, lowerRSqr);
+            Convert(rSqr, APRoundingMode::DOWNWARD, lowerRSqr);
             double sqrtLowerRSqr = std::sqrt(lowerRSqr);
             Rational aMin = std::nextafter(sqrtLowerRSqr,
                 -std::numeric_limits<double>::max());
@@ -486,7 +486,7 @@ namespace gtl
         {
             // Compute an upper bound on the square root of r^2.
             double upperRSqr = 0.0;
-            rSqr.Convert(APRoundingMode::UPWARD, upperRSqr);
+            Convert(rSqr, APRoundingMode::UPWARD, upperRSqr);
             double sqrtUpperRSqr = std::sqrt(upperRSqr);
             Rational aMax = std::nextafter(sqrtUpperRSqr,
                 +std::numeric_limits<double>::max());
