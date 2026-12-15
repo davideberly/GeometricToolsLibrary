@@ -3,7 +3,7 @@
 // Copyright (c) 2025 Geometric Tools LLC
 // Distributed under the Boost Software License, Version 1.0
 // https://www.boost.org/LICENSE_1_0.txt
-// File Version: 0.0.2025.01.28
+// File Version: 0.0.2026.12.14
 
 #pragma once
 
@@ -62,7 +62,7 @@ namespace gtl
             Polynomial1<RootsPolynomial::BSN> finalPoly(poly[degree].GetDegree());
             for (std::size_t i = 0; i <= finalPoly.GetDegree(); ++i)
             {
-                Convert(poly[degree][i], finalPoly[i], precision);
+                GQConvert(poly[degree][i], finalPoly[i], precision);
             }
 
             RootsPolynomial finder(maxBisections, precision);
@@ -177,17 +177,17 @@ namespace gtl
 
     private:
         template <typename SourceType = T, IsFPType<SourceType> = 0>
-        inline static void Convert(SourceType const& source,
+        inline static void GQConvert(T const& source,
             RootsPolynomial::BSN& target, std::size_t = 0)
         {
             target = RootsPolynomial::BSN(source);
         }
 
         template <typename SourceType = T, IsAPType<SourceType> = 0>
-        inline static void Convert(SourceType const& source,
+        inline static void GQConvert(T const& source,
             RootsPolynomial::BSN& target, std::size_t precision)
         {
-            source.Convert(precision, APRoundingMode::TO_NEAREST, target);
+            Convert(source, precision, APRoundingMode::TO_NEAREST, target);
         }
 
     private:
